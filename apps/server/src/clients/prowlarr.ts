@@ -24,6 +24,8 @@ export class ProwlarrError extends Error {
     readonly code: ProwlarrErrorCode,
     message: string,
     readonly status?: number,
+    /** Фрагмент тела ответа Prowlarr — только для логов, клиенту не отдаётся. */
+    readonly detail?: string,
   ) {
     super(message);
   }
@@ -267,11 +269,11 @@ async function requestJson<T>(
   }
 
   if (!response.ok) {
-    const detail = text.slice(0, 300).trim();
     throw new ProwlarrError(
       'PROWLARR_UNAVAILABLE',
-      `Prowlarr вернул HTTP ${response.status}${detail ? `: ${detail}` : ''}`,
+      `Prowlarr вернул HTTP ${response.status}`,
       response.status,
+      text.slice(0, 300).trim() || undefined,
     );
   }
 

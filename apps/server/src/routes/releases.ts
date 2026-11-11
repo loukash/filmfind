@@ -1,7 +1,7 @@
 import type { ApiErrorDTO } from '@filmfind/shared';
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import { createProwlarrClient, type ProwlarrClient } from '../clients/prowlarr.js';
+import { ProwlarrError, createProwlarrClient, type ProwlarrClient } from '../clients/prowlarr.js';
 import { createTmdbClient, type TmdbClient } from '../clients/tmdb.js';
 import type { AppConfig } from '../config.js';
 import type { LruCache } from '../lib/lru.js';
@@ -180,6 +180,9 @@ export const releasesRoutes: FastifyPluginAsync<ReleasesRoutesOptions> = async (
       // Только публичные поля — internal (магнит, downloadUrl) не покидает сервер.
       return reply.code(200).send({ items: result.items, warnings: result.warnings });
     } catch (error) {
+      if (error instanceof ProwlarrError && error.detail !== undefined) {
+        request.log.warn({ status: error.status, detail: error.detail }, 'Ошибка Prowlarr');
+      }
       return sendUpstreamError(reply, error);
     }
   });

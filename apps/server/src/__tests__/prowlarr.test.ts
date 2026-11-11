@@ -200,6 +200,20 @@ describe('createProwlarrClient.search', () => {
     });
   });
 
+  it('HTTP 500: тело ответа уходит в detail, а не в message', async () => {
+    const fetchImpl = createFetch(
+      () => new Response('<html>internal path /opt/prowlarr</html>', { status: 500 }),
+    );
+    const client = createProwlarrClient(configured, { fetch: fetchImpl });
+
+    await expect(client.search({ query: 'x' })).rejects.toMatchObject({
+      code: 'PROWLARR_UNAVAILABLE',
+      status: 500,
+      message: 'Prowlarr вернул HTTP 500',
+      detail: '<html>internal path /opt/prowlarr</html>',
+    });
+  });
+
   it('сетевая ошибка → PROWLARR_UNAVAILABLE', async () => {
     const fetchImpl = vi.fn(async () => {
       throw new TypeError('fetch failed');
