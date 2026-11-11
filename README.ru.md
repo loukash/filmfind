@@ -308,8 +308,14 @@ npm run dev -w @filmfind/web
 
 - **Токен доступа** — `APP_ACCESS_TOKEN` закрывает все `/api/*` Bearer-токеном
   (см. раздел выше); сравнение constant-time, токен не попадает в логи.
+  Без токена сервер пишет предупреждение при старте.
+- **Проверка Host** — `ALLOWED_HOSTS` (список `host` или `host:port` через
+  запятую, например `filmfind.local,192.168.1.10:8080`) защищает от DNS
+  rebinding: запросы с чужим заголовком `Host` получают `421`. Особенно
+  важно, если токен не задан. Пусто — проверка выключена.
 - **Rate limit** — 60/мин на поиск и раздачи, 20/мин на добавление в
-  Transmission, 300/мин на остальное; перебор токена тоже ограничен.
+  Transmission, 30/мин на health, 300/мин на остальное; перебор токена
+  тоже ограничен.
 - **CSP и заголовки** — `default-src 'self'`, `object-src 'none'`,
   `base-uri 'none'`, `frame-ancestors 'none'`, `Permissions-Policy`
   (геолокация/микрофон/камера запрещены), `Cross-Origin-Opener-Policy:

@@ -13,6 +13,14 @@ describe('loadConfig', () => {
     expect(config.transmission.url).toBeUndefined();
   });
 
+  it('ALLOWED_HOSTS: список через запятую, нижний регистр, пусто — пустой массив', () => {
+    expect(loadConfig({}).allowedHosts).toEqual([]);
+    expect(loadConfig({ ALLOWED_HOSTS: ' ' }).allowedHosts).toEqual([]);
+    expect(
+      loadConfig({ ALLOWED_HOSTS: 'FilmFind.local:8080, 192.168.1.10 ,,localhost' }).allowedHosts,
+    ).toEqual(['filmfind.local:8080', '192.168.1.10', 'localhost']);
+  });
+
   it('распознаёт v4 bearer-токен TMDB', () => {
     const config = loadConfig({ TMDB_API_KEY: 'eyJhbGciOiJIUzI1NiJ9.test' });
     expect(config.tmdb.bearer).toBe(true);

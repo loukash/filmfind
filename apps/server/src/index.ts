@@ -5,6 +5,12 @@ async function main(): Promise<void> {
   const config = loadConfig();
   const app = await buildApp(config);
 
+  if (config.accessToken === undefined) {
+    app.log.warn(
+      'APP_ACCESS_TOKEN не задан: API открыт для всех, кто достучался до порта. Задайте токен или держите сервер в закрытой сети.',
+    );
+  }
+
   const shutdown = async (signal: string): Promise<void> => {
     app.log.info({ signal }, 'Останавливаем сервер');
     try {

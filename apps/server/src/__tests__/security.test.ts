@@ -8,6 +8,7 @@ import { registerRateLimit } from '../lib/rate-limit.js';
 
 interface CreateAppOptions {
   token?: string;
+  allowedHosts?: string;
   rateNow?: () => number;
 }
 
@@ -17,7 +18,10 @@ interface CreateAppOptions {
  * приложение, поэтому состояние rate limit между тестами не пересекается.
  */
 async function createApp(options: CreateAppOptions = {}): Promise<FastifyInstance> {
-  const config = loadConfig(options.token ? { APP_ACCESS_TOKEN: options.token } : {});
+  const config = loadConfig({
+    ...(options.token ? { APP_ACCESS_TOKEN: options.token } : {}),
+    ...(options.allowedHosts ? { ALLOWED_HOSTS: options.allowedHosts } : {}),
+  });
   const app = await buildBaseApp(config, {
     rateLimit: options.rateNow ? { now: options.rateNow } : {},
   });
@@ -175,6 +179,50 @@ describe('авторизация по APP_ACCESS_TOKEN', () => {
 
     const response = await app.inject({ method: 'GET', url: '/api/%68ealth' });
     expect(response.statusCode).toBe(200);
+  });
+});
+
+describe('ALLOWED_HOSTS', () => {
+  it('без списка Host не проверяется', async () => {
+    const app = trackClose(await createApp());
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/other',
+      headers: { host: 'evil.example' },
+    });
+    expect(response.statusCode).toBe(200);
+  });
+
+  it('чужой Host → 421 и для API, и для статики', async () => {
+    const app = trackClose(await createApp({ allowedHosts: 'filmfind.local, 192.168.1.10:8080' }));
+
+    const api = await app.inject({
+      method: 'GET',
+      url: '/api/other',
+      headers: { host: 'evil.example' },
+    });
+    expect(api.statusCode).toBe(421);
+    expect(api.json()).toEqual({
+      code: 'HOST_NOT_ALLOWED',
+      message: 'Заголовок Host не входит в ALLOWED_HOSTS',
+    });
+
+    const page = await app.inject({
+      method: 'GET',
+      url: '/some-page',
+      headers: { host: '192.168.1.10:9999' },
+    });
+    expect(page.statusCode).toBe(421);
+  });
+
+  it('совпадение по host:port, по hostname без порта и без учёта регистра', async () => {
+    const app = trackClose(await createApp({ allowedHosts: 'filmfind.local, 192.168.1.10:8080' }));
+
+    for (const host of ['FilmFind.local:8080', 'filmfind.local', '192.168.1.10:8080']) {
+      const response = await app.inject({ method: 'GET', url: '/api/other', headers: { host } });
+      expect(response.statusCode, host).toBe(200);
+    }
   });
 });
 

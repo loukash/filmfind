@@ -310,9 +310,14 @@ What the server already does:
 
 - **Access token** — `APP_ACCESS_TOKEN` protects every `/api/*` with a bearer
   token (see above); comparison is constant-time and the token never reaches
-  the logs.
+  the logs. Without a token the server logs a warning at startup.
+- **Host check** — `ALLOWED_HOSTS` (comma-separated `host` or `host:port`,
+  e.g. `filmfind.local,192.168.1.10:8080`) protects against DNS rebinding:
+  requests with a foreign `Host` header get `421`. Especially important when
+  no token is set. Empty disables the check.
 - **Rate limiting** — 60/min for search and releases, 20/min for adding to
-  Transmission, 300/min for the rest; token brute force is limited too.
+  Transmission, 30/min for health, 300/min for the rest; token brute force is
+  limited too.
 - **CSP and headers** — `default-src 'self'`, `object-src 'none'`,
   `base-uri 'none'`, `frame-ancestors 'none'`, `Permissions-Policy`
   (geolocation/microphone/camera denied), `Cross-Origin-Opener-Policy:

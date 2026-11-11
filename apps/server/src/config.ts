@@ -6,6 +6,8 @@ export interface AppConfig {
   isProduction: boolean;
   webDistPath: string;
   accessToken?: string;
+  /** Разрешённые значения заголовка Host (host или host:port, в нижнем регистре); пусто — не проверять. */
+  allowedHosts: string[];
   tmdb: {
     apiKey?: string;
     /** true, если ключ — v4 bearer-токен (начинается с «eyJ»). */
@@ -70,6 +72,13 @@ const optionalString = z.preprocess(emptyToUndefined, z.string().optional());
  */
 const optionalQuoted = z.preprocess(stripWrappingQuotes, z.string().optional());
 
+const hostList = z.preprocess(emptyToUndefined, z.string().optional()).transform((value) =>
+  (value ?? '')
+    .split(',')
+    .map((host) => host.trim().toLowerCase())
+    .filter((host) => host.length > 0),
+);
+
 const optionalUrl = z.preprocess(
   emptyToUndefined,
   z
@@ -114,6 +123,7 @@ const envSchema = z.object({
   TRANSMISSION_DOWNLOAD_DIR_TV: optionalQuoted,
   TRANSMISSION_DOWNLOAD_DIR_ANIMATION: optionalQuoted,
   APP_ACCESS_TOKEN: optionalQuoted,
+  ALLOWED_HOSTS: hostList,
 });
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -138,6 +148,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     // apps/server/dist/index.js → ../../web/dist
     webDistPath: fileURLToPath(new URL('../../web/dist', import.meta.url)),
     accessToken: data.APP_ACCESS_TOKEN,
+    allowedHosts: data.ALLOWED_HOSTS,
     tmdb: {
       apiKey,
       bearer: apiKey !== undefined && apiKey.startsWith('eyJ'),

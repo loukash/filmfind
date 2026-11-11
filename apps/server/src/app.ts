@@ -5,6 +5,7 @@ import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
 import { ZodError } from 'zod';
 import type { ApiErrorDTO } from '@filmfind/shared';
 import type { AppConfig } from './config.js';
+import { registerAllowedHosts } from './lib/allowed-hosts.js';
 import { registerAuthHook } from './lib/auth.js';
 import { HttpError } from './lib/http.js';
 import { registerRateLimit, type RateLimitOptions } from './lib/rate-limit.js';
@@ -79,8 +80,9 @@ export async function buildBaseApp(
     return payload;
   });
 
-  // Rate limit регистрируется до auth: тогда и запросы без токена (перебор
-  // пароля) ограничиваются по IP. Лимит, авторизация — до роутов.
+  // Порядок: Host → rate limit → auth. Rate limit до auth, чтобы запросы без
+  // токена (перебор) тоже ограничивались по IP.
+  registerAllowedHosts(app, config.allowedHosts);
   registerRateLimit(app, options.rateLimit);
   registerAuthHook(app, config.accessToken);
 
