@@ -140,6 +140,42 @@ describe('авторизация по APP_ACCESS_TOKEN', () => {
     const response = await app.inject({ method: 'GET', url: '/some-page' });
     expect(response.statusCode).toBe(200);
   });
+
+  it('percent-encoded путь (/%61pi/...) не обходит токен', async () => {
+    const app = trackClose(await createApp({ token: 'secret-token' }));
+
+    const get = await app.inject({ method: 'GET', url: '/%61pi/other' });
+    expect(get.statusCode).toBe(401);
+    expect(get.headers['cache-control']).toBe('no-store');
+
+    const post = await app.inject({
+      method: 'POST',
+      url: '/%61pi/transmission/add',
+      payload: { magnet: 'magnet:?xt=urn:btih:abc' },
+    });
+    expect(post.statusCode).toBe(401);
+
+    const withToken = await app.inject({
+      method: 'GET',
+      url: '/%61pi/other',
+      headers: { authorization: 'Bearer secret-token' },
+    });
+    expect(withToken.statusCode).toBe(200);
+  });
+
+  it('несуществующий /api-путь с токеном → 401, а не 404', async () => {
+    const app = trackClose(await createApp({ token: 'secret-token' }));
+
+    const response = await app.inject({ method: 'GET', url: '/api/unknown' });
+    expect(response.statusCode).toBe(401);
+  });
+
+  it('закодированный /api/%68ealth остаётся публичным', async () => {
+    const app = trackClose(await createApp({ token: 'secret-token' }));
+
+    const response = await app.inject({ method: 'GET', url: '/api/%68ealth' });
+    expect(response.statusCode).toBe(200);
+  });
 });
 
 describe('rate limit', () => {
@@ -269,6 +305,26 @@ describe('rate limit', () => {
     const health = await app.inject({ method: 'GET', url: '/api/health' });
     expect(health.statusCode).toBe(200);
     expect(health.headers['x-ratelimit-limit']).toBe('300');
+  });
+
+  it('percent-encoded путь считается в бакете своего роута', async () => {
+    const app = trackClose(await createApp());
+
+    const releases = await app.inject({
+      method: 'GET',
+      url: '/%61pi/releases?type=movie&q=x',
+      remoteAddress: '10.0.0.6',
+    });
+    expect(releases.statusCode).toBe(200);
+    expect(releases.headers['x-ratelimit-limit']).toBe('60');
+
+    const add = await app.inject({
+      method: 'POST',
+      url: '/%61pi/transmission/add',
+      payload: { magnet: 'magnet:?xt=urn:btih:abc' },
+      remoteAddress: '10.0.0.6',
+    });
+    expect(add.headers['x-ratelimit-limit']).toBe('20');
   });
 
   it('на успешных ответах есть X-RateLimit-Limit / X-RateLimit-Remaining', async () => {

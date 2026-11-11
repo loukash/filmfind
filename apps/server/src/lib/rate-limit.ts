@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { ApiErrorDTO } from '@filmfind/shared';
+import { isApiRequest, routePattern } from './request-path.js';
 
 /** Окно счётчика: фиксированная минута. */
 const WINDOW_MS = 60_000;
@@ -21,7 +22,7 @@ const LIMITS = {
 } as const;
 
 /**
- * Определяет bucket для полного пути. Приоритет от самых дорогих эндпоинтов
+ * Определяет bucket по паттерну роута. Приоритет от самых дорогих эндпоинтов
  * к самым дешёвым; префиксы размечены так, чтобы не пересекаться.
  */
 function bucketOf(pathname: string): { name: keyof typeof LIMITS; limit: number } {
@@ -75,13 +76,12 @@ export function registerRateLimit(app: FastifyInstance, options: RateLimitOption
   };
 
   app.addHook('onRequest', async (request, reply) => {
-    const pathname = request.url.split('?')[0] ?? request.url;
-    if (!(pathname === '/api' || pathname.startsWith('/api/'))) return;
+    if (!isApiRequest(request)) return;
 
     sweepTimer ??= setInterval(sweep, SWEEP_INTERVAL_MS);
     sweepTimer.unref?.();
 
-    const bucket = bucketOf(pathname);
+    const bucket = bucketOf(routePattern(request));
     const key = `${request.ip}|${bucket.name}`;
     const currentTime = now();
 

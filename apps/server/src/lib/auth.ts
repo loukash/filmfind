@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { ApiErrorDTO } from '@filmfind/shared';
+import { isApiRequest } from './request-path.js';
 
 /**
  * Сравнение строк за константное время.
@@ -34,9 +35,7 @@ export function registerAuthHook(app: FastifyInstance, accessToken: string | und
   if (accessToken === undefined) return;
 
   app.addHook('onRequest', async (request, reply) => {
-    const url = request.url.split('?')[0] ?? request.url;
-    const isApi = url === '/api' || url.startsWith('/api/');
-    if (!isApi || url === '/api/health') return;
+    if (!isApiRequest(request) || request.routeOptions?.url === '/api/health') return;
 
     const header = request.headers.authorization;
     const headerValue = typeof header === 'string' ? header : undefined;

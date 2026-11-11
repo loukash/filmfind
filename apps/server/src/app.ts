@@ -8,6 +8,7 @@ import type { AppConfig } from './config.js';
 import { registerAuthHook } from './lib/auth.js';
 import { HttpError } from './lib/http.js';
 import { registerRateLimit, type RateLimitOptions } from './lib/rate-limit.js';
+import { isApiRequest } from './lib/request-path.js';
 import { registerRoutes } from './routes/index.js';
 
 const CONTENT_SECURITY_POLICY = [
@@ -72,9 +73,7 @@ export async function buildBaseApp(
     // Данные API не должны кэшироваться браузером и промежуточными прокси.
     // Исключение — /api/img: роут сам ставит публичный кэш постеров
     // (public, max-age=86400), не перетираем его.
-    const pathname = request.url.split('?')[0] ?? request.url;
-    const isApiRoute = pathname === '/api' || pathname.startsWith('/api/');
-    if (isApiRoute && reply.getHeader('cache-control') === undefined) {
+    if (isApiRequest(request) && reply.getHeader('cache-control') === undefined) {
       reply.header('Cache-Control', 'no-store');
     }
     return payload;
@@ -97,7 +96,7 @@ export async function buildBaseApp(
   }
 
   app.setErrorHandler((error: FastifyError, request, reply) => {
-    const isApiRoute = request.url.startsWith('/api');
+    const isApiRoute = isApiRequest(request);
 
     if (error instanceof ZodError) {
       const body: ApiErrorDTO = {
@@ -143,10 +142,7 @@ export async function buildBaseApp(
   });
 
   app.setNotFoundHandler((request, reply) => {
-    const pathname = request.url.split('?')[0] ?? request.url;
-    const isApiRoute = pathname === '/api' || pathname.startsWith('/api/');
-
-    if (isApiRoute || !staticEnabled) {
+    if (isApiRequest(request) || !staticEnabled) {
       void reply.code(404).send({
         code: 'NOT_FOUND',
         message: 'Маршрут не найден',
