@@ -316,8 +316,8 @@ What the server already does:
   requests with a foreign `Host` header get `421`. Especially important when
   no token is set. Empty disables the check.
 - **Rate limiting** — 60/min for search and releases, 20/min for adding to
-  Transmission, 30/min for health, 300/min for the rest; token brute force is
-  limited too.
+  Transmission, 30/min for health, 300/min for the rest; after 10 wrong tokens
+  from one IP within a minute the IP gets `429` until the window ends.
 - **CSP and headers** — `default-src 'self'`, `object-src 'none'`,
   `base-uri 'none'`, `frame-ancestors 'none'`, `Permissions-Policy`
   (geolocation/microphone/camera denied), `Cross-Origin-Opener-Policy:

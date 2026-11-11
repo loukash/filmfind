@@ -182,6 +182,63 @@ describe('авторизация по APP_ACCESS_TOKEN', () => {
   });
 });
 
+describe('лимит неудачных попыток авторизации', () => {
+  it('11-я неверная попытка с одного IP → 429, верный токен после окна проходит', async () => {
+    let currentTime = 1_000_000;
+    const app = trackClose(await createApp({ token: 'secret-token', rateNow: () => currentTime }));
+
+    for (let index = 0; index < 10; index += 1) {
+      const response = await app.inject({
+        method: 'GET',
+        url: '/api/other',
+        headers: { authorization: 'Bearer wrong' },
+        remoteAddress: '10.0.1.1',
+      });
+      expect(response.statusCode).toBe(401);
+    }
+
+    const blocked = await app.inject({
+      method: 'GET',
+      url: '/api/other',
+      headers: { authorization: 'Bearer secret-token' },
+      remoteAddress: '10.0.1.1',
+    });
+    expect(blocked.statusCode).toBe(429);
+    expect(Number(blocked.headers['retry-after'])).toBeGreaterThanOrEqual(1);
+
+    const otherIp = await app.inject({
+      method: 'GET',
+      url: '/api/other',
+      headers: { authorization: 'Bearer secret-token' },
+      remoteAddress: '10.0.1.2',
+    });
+    expect(otherIp.statusCode).toBe(200);
+
+    currentTime += 61_000;
+    const afterWindow = await app.inject({
+      method: 'GET',
+      url: '/api/other',
+      headers: { authorization: 'Bearer secret-token' },
+      remoteAddress: '10.0.1.1',
+    });
+    expect(afterWindow.statusCode).toBe(200);
+  });
+
+  it('верные запросы не увеличивают счётчик', async () => {
+    const app = trackClose(await createApp({ token: 'secret-token' }));
+
+    for (let index = 0; index < 15; index += 1) {
+      const response = await app.inject({
+        method: 'GET',
+        url: '/api/other',
+        headers: { authorization: 'Bearer secret-token' },
+        remoteAddress: '10.0.1.3',
+      });
+      expect(response.statusCode).toBe(200);
+    }
+  });
+});
+
 describe('ALLOWED_HOSTS', () => {
   it('без списка Host не проверяется', async () => {
     const app = trackClose(await createApp());

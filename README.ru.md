@@ -314,8 +314,8 @@ npm run dev -w @filmfind/web
   rebinding: запросы с чужим заголовком `Host` получают `421`. Особенно
   важно, если токен не задан. Пусто — проверка выключена.
 - **Rate limit** — 60/мин на поиск и раздачи, 20/мин на добавление в
-  Transmission, 30/мин на health, 300/мин на остальное; перебор токена
-  тоже ограничен.
+  Transmission, 30/мин на health, 300/мин на остальное; после 10 неверных
+  токенов с одного IP за минуту — `429` до конца окна.
 - **CSP и заголовки** — `default-src 'self'`, `object-src 'none'`,
   `base-uri 'none'`, `frame-ancestors 'none'`, `Permissions-Policy`
   (геолокация/микрофон/камера запрещены), `Cross-Origin-Opener-Policy:

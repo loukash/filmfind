@@ -84,7 +84,7 @@ export async function buildBaseApp(
   // токена (перебор) тоже ограничивались по IP.
   registerAllowedHosts(app, config.allowedHosts);
   registerRateLimit(app, options.rateLimit);
-  registerAuthHook(app, config.accessToken);
+  registerAuthHook(app, config.accessToken, { now: options.rateLimit?.now });
 
   let staticEnabled = false;
   if (config.isProduction && existsSync(config.webDistPath)) {
