@@ -152,8 +152,9 @@ automatically.
 
 **Exception:** `/api/health` stays public even when a token is set. It is used
 by the Docker healthcheck (`wget http://127.0.0.1:8080/api/health`) and by the
-status indicator shown before the token is entered. The health response
-contains no secrets, only ok/degraded per service.
+status indicator shown before the token is entered. Without a valid token the
+response carries only `ok`/`configured` per service; upstream error messages
+and latencies are returned only with the token. Results are cached for 15 s.
 
 Checking from a terminal:
 
@@ -170,7 +171,8 @@ Per-IP limiting with no external dependencies (in-memory, one-minute window):
 |---|---|
 | `/api/titles/search`, `/api/releases` | 60/min per IP |
 | `/api/transmission/add` | 20/min per IP |
-| other `/api/*` (health, title details, posters) | 300/min per IP |
+| `/api/health` | 30/min per IP (response cached for 15 s) |
+| other `/api/*` (title details, posters) | 300/min per IP |
 
 Exceeding a limit returns `429 {"code": "RATE_LIMITED"}` with `Retry-After`.
 Every `/api/*` response carries `X-RateLimit-Limit` and

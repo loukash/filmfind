@@ -11,6 +11,7 @@ const SWEEP_INTERVAL_MS = 60_000;
  * 60 req/min — поиск и раздачи (двух кликов по ~20 карточек хватает пользователю,
  * но всплеск ограничивает нагрузку на TMDB и Prowlarr).
  * 20 req/min — add-раздача: одна кнопка на карточку, больше не нужно.
+ * 30 req/min — health: публичный и дёргает все три апстрима (ответ кэшируется).
  * 300 req/min — остальное (health, детали тайтла, постеры): пачка постеров
  * с одной страницы легко набирает десятки запросов.
  */
@@ -18,6 +19,7 @@ const LIMITS = {
   search: 60,
   releases: 60,
   transmissionAdd: 20,
+  health: 30,
   rest: 300,
 } as const;
 
@@ -34,6 +36,9 @@ function bucketOf(pathname: string): { name: keyof typeof LIMITS; limit: number 
   }
   if (pathname === '/api/titles/search' || pathname.startsWith('/api/titles/search/')) {
     return { name: 'search', limit: LIMITS.search };
+  }
+  if (pathname === '/api/health') {
+    return { name: 'health', limit: LIMITS.health };
   }
   return { name: 'rest', limit: LIMITS.rest };
 }

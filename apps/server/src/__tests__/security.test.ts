@@ -304,7 +304,7 @@ describe('rate limit', () => {
 
     const health = await app.inject({ method: 'GET', url: '/api/health' });
     expect(health.statusCode).toBe(200);
-    expect(health.headers['x-ratelimit-limit']).toBe('300');
+    expect(health.headers['x-ratelimit-limit']).toBe('30');
   });
 
   it('percent-encoded путь считается в бакете своего роута', async () => {
