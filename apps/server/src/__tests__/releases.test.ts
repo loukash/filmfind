@@ -8,9 +8,11 @@ import type {
 import type { TmdbClient } from '../clients/tmdb.js';
 import { LruCache } from '../lib/lru.js';
 import {
+  buildSearchVariants,
   createReleasesService,
   dedupeReleases,
   filterReleases,
+  isSearchableTitle,
   matchesSeason,
   matchesYear,
   sortReleases,
@@ -105,6 +107,58 @@ describe('dedupeReleases', () => {
     });
 
     expect(dedupeReleases([older, newer])[0]?.publishDate).toBe('2024-06-01T00:00:00Z');
+  });
+});
+
+describe('buildSearchVariants', () => {
+  const prisonSchool = {
+    title: 'Школа-тюрьма',
+    originalTitle: '監獄学園',
+    englishTitle: 'Prison School',
+    year: 2015,
+  };
+
+  it('не отправляет названия, которые трекер не прочтёт, и добавляет английское', () => {
+    expect(buildSearchVariants({ type: 'tv', season: 1 }, prisonSchool)).toEqual([
+      'Школа-тюрьма',
+      'Prison School',
+      'Школа-тюрьма S01',
+      'Школа-тюрьма 1 сезон',
+    ]);
+  });
+
+  it('латинский оригинал остаётся в вариантах, английский дубль отсекается', () => {
+    expect(
+      buildSearchVariants(
+        { type: 'movie' },
+        { title: 'Дюна', originalTitle: 'Dune', englishTitle: 'Dune', year: 2021 },
+      ),
+    ).toEqual(['Дюна', 'Dune', 'Дюна 2021']);
+  });
+
+  it('без локализации строит сезонные варианты от английского названия', () => {
+    expect(
+      buildSearchVariants(
+        { type: 'tv', season: 2 },
+        { title: '監獄学園', originalTitle: '監獄学園', englishTitle: 'Prison School', year: 2015 },
+      ),
+    ).toEqual(['Prison School', 'Prison School S02', 'Prison School 2 сезон']);
+  });
+
+  it('если пригодных названий нет, ищет как есть', () => {
+    expect(
+      buildSearchVariants({ type: 'tv' }, { title: '監獄学園', originalTitle: '監獄学園', year: 2015 }),
+    ).toEqual(['監獄学園']);
+  });
+
+  it('isSearchableTitle', () => {
+    expect(isSearchableTitle('Школа-тюрьма')).toBe(true);
+    expect(isSearchableTitle('Amélie: Le Fabuleux Destin')).toBe(true);
+    expect(isSearchableTitle('1917')).toBe(true);
+    expect(isSearchableTitle('  ')).toBe(false);
+    expect(isSearchableTitle('監獄学園')).toBe(false);
+    expect(isSearchableTitle('기생충')).toBe(false);
+    expect(isSearchableTitle('Toradora! とらドラ!')).toBe(false);
   });
 });
 

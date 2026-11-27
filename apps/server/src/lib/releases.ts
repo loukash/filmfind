@@ -65,10 +65,27 @@ export interface ReleasesService {
 
 // --- Варианты запроса -----------------------------------------------------
 
-/** Собирает варианты поисковых запросов: локализованное, оригинальное, с годом/сезоном. */
+/**
+ * Название можно отправлять трекеру: все буквы (если они есть) — латиница или кириллица.
+ * Русские трекеры работают в windows-1251, и, например, иероглифы превращаются
+ * в «????», а на такой запрос трекер отдаёт ленту свежих раздач.
+ */
+export function isSearchableTitle(text: string | undefined): text is string {
+  if (!text?.trim()) return false;
+  return /^[\p{Script=Latin}\p{Script=Cyrillic}\p{N}\p{M}\s\p{P}\p{S}]+$/u.test(text);
+}
+
+type TitleNames = Pick<TitleDetailsDTO, 'title' | 'originalTitle' | 'englishTitle'>;
+
+/** Названия тайтла, пригодные для поиска: локализованное, оригинальное, английское. */
+export function searchableNames(title: TitleNames): string[] {
+  return [title.title, title.originalTitle, title.englishTitle].filter(isSearchableTitle);
+}
+
+/** Собирает варианты поисковых запросов: локализованное, оригинальное, английское, с годом/сезоном. */
 export function buildSearchVariants(
   query: ReleasesQuery,
-  title?: Pick<TitleDetailsDTO, 'title' | 'originalTitle' | 'year'>,
+  title?: TitleNames & Pick<TitleDetailsDTO, 'year'>,
 ): string[] {
   const freeQuery = query.q?.trim();
   if (freeQuery) return [freeQuery];
@@ -82,23 +99,24 @@ export function buildSearchVariants(
   const push = (value: string | undefined): void => {
     const text = value?.trim();
     if (!text) return;
-    const key = text.toLowerCase();
+    const key = normalizeReleaseTitle(text) || text.toLowerCase();
     if (seen.has(key)) return;
     seen.add(key);
     variants.push(text);
   };
 
-  push(title.title);
-  if (normalizeReleaseTitle(title.originalTitle) !== normalizeReleaseTitle(title.title)) {
-    push(title.originalTitle);
-  }
+  const names = searchableNames(title);
+  // Ни одного пригодного названия — ищем как есть, это лучше пустого поиска.
+  if (names.length === 0) names.push(title.title);
+  names.forEach(push);
 
+  const main = names[0];
   if (query.type === 'movie') {
-    if (title.year !== undefined) push(`${title.title} ${title.year}`);
+    if (title.year !== undefined) push(`${main} ${title.year}`);
   } else if (query.season !== undefined) {
     const padded = String(query.season).padStart(2, '0');
-    push(`${title.title} S${padded}`);
-    push(`${title.title} ${query.season} сезон`);
+    push(`${main} S${padded}`);
+    push(`${main} ${query.season} сезон`);
   }
 
   return variants;
