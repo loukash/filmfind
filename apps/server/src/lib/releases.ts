@@ -78,7 +78,7 @@ export function isSearchableTitle(text: string | undefined): text is string {
 type TitleNames = Pick<TitleDetailsDTO, 'title' | 'originalTitle' | 'englishTitle'>;
 
 /** Названия тайтла, пригодные для поиска: локализованное, оригинальное, английское. */
-export function searchableNames(title: TitleNames): string[] {
+export function searchableNames(title: Partial<TitleNames>): string[] {
   return [title.title, title.originalTitle, title.englishTitle].filter(isSearchableTitle);
 }
 
@@ -217,12 +217,43 @@ export function matchesSeason(
   return seasons.has(season);
 }
 
+/** Слова названия для сравнения: нормализация, ё → е, без однобуквенных. */
+function titleWords(text: string): string[] {
+  return normalizeReleaseTitle(text)
+    .replace(/ё/g, 'е')
+    .split(' ')
+    .filter((word) => word.length > 1);
+}
+
+/**
+ * Проверка релевантности: раздача проходит, если в её названии есть все слова
+ * хотя бы одного из названий тайтла. Отсекает ленту новинок, которую трекер
+ * отдаёт на запрос, который не смог разобрать.
+ */
+export function createRelevanceMatcher(
+  title: Partial<TitleNames>,
+): ((releaseTitle: string) => boolean) | undefined {
+  const wordSets = searchableNames(title)
+    .map(titleWords)
+    .filter((words) => words.length > 0);
+  if (wordSets.length === 0) return undefined;
+
+  return (releaseTitle) => {
+    const releaseWords = new Set(titleWords(releaseTitle));
+    return wordSets.some((words) => words.every((word) => releaseWords.has(word)));
+  };
+}
+
 export function filterReleases(
   releases: InternalRelease[],
   query: ReleasesQuery,
-  title?: Pick<TitleDetailsDTO, 'year'>,
+  title?: Partial<TitleNames> & Pick<TitleDetailsDTO, 'year'>,
 ): InternalRelease[] {
+  // При свободном запросе пользователь сам решает, что искать.
+  const isRelevant = !query.q?.trim() && title ? createRelevanceMatcher(title) : undefined;
+
   return releases.filter((release) => {
+    if (isRelevant && !isRelevant(release.title)) return false;
     if (query.type === 'movie' && title?.year !== undefined) {
       if (!matchesYear(release.title, title.year)) return false;
     }

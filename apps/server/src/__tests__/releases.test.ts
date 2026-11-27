@@ -162,6 +162,58 @@ describe('buildSearchVariants', () => {
   });
 });
 
+describe('фильтр релевантности', () => {
+  const prisonSchool = {
+    title: 'Школа-тюрьма',
+    originalTitle: '監獄学園',
+    englishTitle: 'Prison School',
+    year: 2015,
+  };
+  const relevant = [
+    'Kangoku Gakuen | Prison School | Школа-тюрьма [2015, TV, 12] BDrip 1080p Hi10p raw',
+    'Prison School / Школа-тюрьма [2015, TV, 12 из 12] HDTV 720p raw',
+    'Kangoku Gakuen / Prison School / Школа строгого режима [2015, TV, 12 ep] HDTV 720p Raw+Rus',
+  ];
+  const garbage = [
+    'Тайный город  / S1E1-8 of 8 (2026) WEBRip [H.264/1080p]',
+    'КВН-2026. Высшая лига. 1/2 финала, игра 3 (2026.11.21) WEBRip [H.264/1080p]',
+    'Школа / S1E1-8 of 8 (2026) WEB-DL [H.264/1080p]',
+  ];
+  const releases = [...relevant, ...garbage].map((title) => makeRelease({ title }));
+
+  it('оставляет раздачи, где есть все слова хотя бы одного названия', () => {
+    const result = filterReleases(releases, { type: 'tv', titleId: 64706 }, prisonSchool);
+
+    expect(result.map((release) => release.title)).toEqual(relevant);
+  });
+
+  it('не различает ё и е', () => {
+    const result = filterReleases(
+      [makeRelease({ title: 'Звездные войны 1977 BDRip' })],
+      { type: 'movie', titleId: 11 },
+      { title: 'Звёздные войны', originalTitle: 'Star Wars', year: 1977 },
+    );
+
+    expect(result).toHaveLength(1);
+  });
+
+  it('не применяется при свободном запросе', () => {
+    const result = filterReleases(releases, { type: 'tv', q: 'что угодно' }, prisonSchool);
+
+    expect(result).toHaveLength(releases.length);
+  });
+
+  it('не применяется, если в названиях нет слов', () => {
+    const result = filterReleases(
+      [makeRelease({ title: 'Что-то другое' })],
+      { type: 'movie', titleId: 1 },
+      { title: 'Я', originalTitle: 'Я', year: 2010 },
+    );
+
+    expect(result).toHaveLength(1);
+  });
+});
+
 describe('фильтрация шума', () => {
   it('допускает год в пределах ±1', () => {
     expect(matchesYear('Фильм 2010 1080p', 2010)).toBe(true);
