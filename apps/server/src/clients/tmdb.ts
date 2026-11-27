@@ -111,6 +111,12 @@ interface TmdbExternalIds {
   imdb_id?: string | null;
 }
 
+interface TmdbTranslation {
+  iso_639_1?: string;
+  iso_3166_1?: string;
+  data?: { title?: string; name?: string } | null;
+}
+
 interface TmdbDetailsResponse {
   id?: number;
   title?: string;
@@ -129,6 +135,7 @@ interface TmdbDetailsResponse {
   seasons?: TmdbSeason[];
   status?: string;
   external_ids?: TmdbExternalIds;
+  translations?: { translations?: TmdbTranslation[] } | null;
 }
 
 // --- Маппинг --------------------------------------------------------------
@@ -203,6 +210,22 @@ function mapSeasons(
   }));
 }
 
+/** Английское название из translations: en-US в приоритете, иначе любое en. */
+function englishTitleOf(raw: TmdbDetailsResponse, type: TitleType): string | undefined {
+  const list = raw.translations?.translations;
+  if (!Array.isArray(list)) return undefined;
+  const english = list.filter((item) => item?.iso_639_1 === 'en');
+  const ordered = [
+    ...english.filter((item) => item.iso_3166_1 === 'US'),
+    ...english.filter((item) => item.iso_3166_1 !== 'US'),
+  ];
+  for (const item of ordered) {
+    const value = toText(type === 'movie' ? item.data?.title : item.data?.name);
+    if (value) return value;
+  }
+  return undefined;
+}
+
 function mapDetails(raw: TmdbDetailsResponse, type: TitleType, id: number): TitleDetailsDTO {
   const localized = type === 'movie' ? raw.title : raw.name;
   const original = type === 'movie' ? raw.original_title : raw.original_name;
@@ -216,6 +239,7 @@ function mapDetails(raw: TmdbDetailsResponse, type: TitleType, id: number): Titl
     type,
     title,
     originalTitle: original ?? title,
+    englishTitle: englishTitleOf(raw, type),
     year: toYear(type === 'movie' ? raw.release_date : raw.first_air_date),
     posterPath: toPath(raw.poster_path),
     rating: toRating(raw.vote_average),
@@ -321,7 +345,7 @@ export function createTmdbClient(cfg: Config, deps: TmdbClientDeps = {}): TmdbCl
 
     async getTitle(type: TitleType, id: number): Promise<TitleDetailsDTO> {
       const raw = await requestJson<TmdbDetailsResponse>(`/${type}/${id}`, {
-        append_to_response: 'external_ids',
+        append_to_response: 'external_ids,translations',
       });
       return mapDetails(raw, type, id);
     },

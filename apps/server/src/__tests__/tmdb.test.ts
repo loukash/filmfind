@@ -213,7 +213,7 @@ describe('createTmdbClient.getTitle', () => {
 
     const call = calls[0];
     expect(call?.url.pathname).toBe('/3/movie/11');
-    expect(call?.url.searchParams.get('append_to_response')).toBe('external_ids');
+    expect(call?.url.searchParams.get('append_to_response')).toBe('external_ids,translations');
     expect(call?.url.searchParams.get('language')).toBe('ru-RU');
 
     expect(details).toMatchObject({
@@ -308,6 +308,58 @@ describe('createTmdbClient.getTitle', () => {
     expect(details.runtime).toBeUndefined();
     expect(details.seasons).toBeUndefined();
     expect(details.genres).toEqual([]);
+  });
+});
+
+describe('createTmdbClient.getTitle: englishTitle', () => {
+  it('берёт английское название из translations, en-US в приоритете', async () => {
+    const { fetch } = mockFetch(() =>
+      jsonResponse({
+        id: 64706,
+        name: 'Школа-тюрьма',
+        original_name: '監獄学園',
+        genres: [],
+        translations: {
+          translations: [
+            { iso_639_1: 'ja', iso_3166_1: 'JP', data: { name: '' } },
+            { iso_639_1: 'en', iso_3166_1: 'GB', data: { name: 'Prison School UK' } },
+            { iso_639_1: 'en', iso_3166_1: 'US', data: { name: 'Prison School' } },
+          ],
+        },
+      }),
+    );
+    const client = createTmdbClient(config('abc123'), { fetch });
+
+    const details = await client.getTitle('tv', 64706);
+
+    expect(details.englishTitle).toBe('Prison School');
+  });
+
+  it('пропускает пустой en-US и берёт другой en', async () => {
+    const { fetch } = mockFetch(() =>
+      jsonResponse({
+        id: 1,
+        title: 'Фильм',
+        original_title: '映画',
+        genres: [],
+        translations: {
+          translations: [
+            { iso_639_1: 'en', iso_3166_1: 'US', data: { title: '' } },
+            { iso_639_1: 'en', iso_3166_1: 'GB', data: { title: 'The Film' } },
+          ],
+        },
+      }),
+    );
+    const client = createTmdbClient(config('abc123'), { fetch });
+
+    expect((await client.getTitle('movie', 1)).englishTitle).toBe('The Film');
+  });
+
+  it('без translations englishTitle не задан', async () => {
+    const { fetch } = mockFetch(() => jsonResponse({ id: 1, name: 'Сериал', genres: [] }));
+    const client = createTmdbClient(config('abc123'), { fetch });
+
+    expect((await client.getTitle('tv', 1)).englishTitle).toBeUndefined();
   });
 });
 

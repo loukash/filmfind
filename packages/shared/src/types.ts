@@ -12,6 +12,8 @@ export interface TitleSummaryDTO {
 }
 
 export interface TitleDetailsDTO extends TitleSummaryDTO {
+  /** Английское название из TMDB translations — для поиска раздач. */
+  englishTitle?: string;
   overview?: string;
   backdropPath?: string;
   genres: { id: number; name: string }[];
