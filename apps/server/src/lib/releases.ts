@@ -14,15 +14,24 @@ import type { TmdbClient } from '../clients/tmdb.js';
 import { LruCache } from './lru.js';
 import { rememberReleases } from './release-store.js';
 
-/** Категории Newznab, которые использует сервис. */
-export const NEWZNAB_MOVIES = 2000;
-export const NEWZNAB_TV = 5000;
-export const NEWZNAB_ANIME = 5070;
-
 export const DEFAULT_LIMIT = 100;
 export const MAX_LIMIT = 300;
 const CACHE_TTL_MS = 3 * 60 * 1000;
+/**
+ * Пустой результат кэшируем короче: индексаторы могли быть временно недоступны,
+ * и трёхминутное «ничего не найдено» выглядит как поломка сервиса.
+ */
+export const EMPTY_CACHE_TTL_MS = 30 * 1000;
 const CACHE_MAX_ENTRIES = 200;
+
+/** Верхние категории Newznab, которые заведомо не видео. */
+const NON_VIDEO_TOP_CATEGORIES = new Set([1000, 3000, 4000, 7000]);
+
+/**
+ * Коды от 100000 — собственные категории трекера, а не Newznab.
+ * Их не классифицируем: у RuTor там и видео, и аудиокниги.
+ */
+const TRACKER_CATEGORY_MIN = 100_000;
 
 export interface ReleasesQuery {
   type: TitleType;
@@ -122,12 +131,6 @@ export function buildSearchVariants(
   return variants;
 }
 
-/** Категории Newznab: аниме добавляется к категории типа, а не заменяет её. */
-export function resolveCategories(type: TitleType, isAnimation: boolean): number[] {
-  const base = type === 'movie' ? NEWZNAB_MOVIES : NEWZNAB_TV;
-  return isAnimation ? [base, NEWZNAB_ANIME] : [base];
-}
-
 // --- Дедупликация ---------------------------------------------------------
 
 function seedersOf(release: InternalRelease): number {
@@ -179,6 +182,63 @@ export function matchesYear(title: string, year: number): boolean {
   const years = extractYears(title);
   if (years.length === 0) return true;
   return years.some((found) => Math.abs(found - year) <= 1);
+}
+
+function yearOfDate(value: string | undefined): number | undefined {
+  if (!value) return undefined;
+  const time = Date.parse(value);
+  if (!Number.isFinite(time)) return undefined;
+  return new Date(time).getUTCFullYear();
+}
+
+/**
+ * Годы, которыми может быть подписана раздача: год премьеры и год выбранного сезона.
+ * Сезонный год нужен, чтобы не отсекать поздние сезоны, которые трекеры подписывают
+ * годом выхода сезона, а не годом старта сериала.
+ */
+export function allowedYears(
+  query: Pick<ReleasesQuery, 'type' | 'season'>,
+  title: Pick<TitleDetailsDTO, 'year'> & Pick<Partial<TitleDetailsDTO>, 'seasons'>,
+): number[] {
+  const years = new Set<number>();
+  if (title.year !== undefined) years.add(title.year);
+  if (query.type === 'tv' && query.season !== undefined) {
+    const season = title.seasons?.find((item) => item.seasonNumber === query.season);
+    const seasonYear = yearOfDate(season?.airDate);
+    if (seasonYear !== undefined) years.add(seasonYear);
+  }
+  return [...years];
+}
+
+/** Раздача проходит, если в её названии нет года или он близок к любому из допустимых. */
+export function matchesAnyYear(title: string, years: number[]): boolean {
+  if (years.length === 0) return true;
+  return years.some((year) => matchesYear(title, year));
+}
+
+/** В названии раздачи есть год, близкий к одному из допустимых. */
+function hasMatchingYear(title: string, years: number[]): boolean {
+  const found = extractYears(title);
+  if (found.length === 0 || years.length === 0) return false;
+  return found.some((year) => years.some((allowed) => Math.abs(year - allowed) <= 1));
+}
+
+function topLevelCategory(id: number): number | undefined {
+  if (!Number.isInteger(id) || id <= 0 || id >= TRACKER_CATEGORY_MIN) return undefined;
+  return Math.floor(id / 1000) * 1000;
+}
+
+/**
+ * Заведомо невидео (аудио, игры, книги, консоли) отбрасываем по самому результату,
+ * а не фильтром категорий в запросе: маппинг категорий у трекеров разъезжается.
+ * `8000` (Other) не трогаем — именно туда RuTor кладёт мини-сериалы.
+ */
+export function isVideoRelease(release: Pick<InternalRelease, 'categories'>): boolean {
+  const tops = release.categories
+    .map(topLevelCategory)
+    .filter((category): category is number => category !== undefined);
+  if (tops.length === 0) return true;
+  return !tops.every((category) => NON_VIDEO_TOP_CATEGORIES.has(category));
 }
 
 const SEASON_PATTERNS: RegExp[] = [
@@ -244,19 +304,51 @@ export function createRelevanceMatcher(
   };
 }
 
+/** Название стоит в начале раздачи: так отсекаются «Тайны кино / Наш сериал». */
+export function createStartsWithMatcher(
+  title: Partial<TitleNames>,
+): ((releaseTitle: string) => boolean) | undefined {
+  const names = searchableNames(title)
+    .map((name) => normalizeReleaseTitle(name))
+    .filter((name) => name.length > 0);
+  if (names.length === 0) return undefined;
+
+  return (releaseTitle) => {
+    const normalized = normalizeReleaseTitle(releaseTitle);
+    return names.some((name) => normalized.startsWith(name));
+  };
+}
+
 export function filterReleases(
   releases: InternalRelease[],
   query: ReleasesQuery,
-  title?: Partial<TitleNames> & Pick<TitleDetailsDTO, 'year'>,
+  title?: Partial<TitleNames> &
+    Pick<TitleDetailsDTO, 'year'> & {
+      seasons?: TitleDetailsDTO['seasons'];
+    },
 ): InternalRelease[] {
   // При свободном запросе пользователь сам решает, что искать.
-  const isRelevant = !query.q?.trim() && title ? createRelevanceMatcher(title) : undefined;
+  const hasTitle = !query.q?.trim();
+  const isRelevant = hasTitle && title ? createRelevanceMatcher(title) : undefined;
+  // Проверка начала имеет смысл только когда есть за что зацепиться.
+  const startsWithTitle = isRelevant && title ? createStartsWithMatcher(title) : undefined;
+  const years = hasTitle && title ? allowedYears(query, title) : [];
 
   return releases.filter((release) => {
+    if (!isVideoRelease(release)) return false;
     if (isRelevant && !isRelevant(release.title)) return false;
-    if (query.type === 'movie' && title?.year !== undefined) {
-      if (!matchesYear(release.title, title.year)) return false;
+    // Составные названия («Romaji | English | Русское») допускаем, только если
+    // у раздачи есть подходящий год: так «Тайны кино / Наш сериал» без года
+    // отсеивается, а «Kangoku Gakuen | Prison School [2015]» остаётся.
+    if (
+      startsWithTitle &&
+      years.length > 0 &&
+      !startsWithTitle(release.title) &&
+      !hasMatchingYear(release.title, years)
+    ) {
+      return false;
     }
+    if (!matchesAnyYear(release.title, years)) return false;
     if (query.type === 'tv' && query.season !== undefined) {
       if (!matchesSeason(release.title, query.season, release.quality?.season)) return false;
     }
@@ -349,12 +441,14 @@ export function createReleasesService(deps: ReleasesServiceDeps): ReleasesServic
         title = await deps.tmdb.getTitle(query.type, query.titleId);
       }
 
-      const categories = resolveCategories(query.type, title?.isAnimation === true);
       const variants = buildSearchVariants(query, title);
 
+      // Категории в запрос не передаём: Prowlarr нормализует их в Newznab,
+      // но маппинг «раздел трекера → категория» у каждого трекера свой и врёт.
+      // Один и тот же сериал лежит в 8000 у RuTor и в 2010 у BigFAN, поэтому
+      // любой include-список теряет раздачи. Отсекаем шум по самим результатам.
       const requests: ProwlarrSearchParams[] = variants.map((variant) => ({
         query: variant,
-        categories,
         indexerIds: query.indexerIds,
         limit,
         // Свободный поиск по строке: сезон и год уже внутри запроса,
@@ -401,7 +495,7 @@ export function createReleasesService(deps: ReleasesServiceDeps): ReleasesServic
         internal,
       };
 
-      cache.set(key, result);
+      cache.set(key, result, internal.length === 0 ? EMPTY_CACHE_TTL_MS : CACHE_TTL_MS);
       return result;
     },
   };
