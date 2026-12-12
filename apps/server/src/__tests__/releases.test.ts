@@ -11,6 +11,7 @@ import {
   buildSearchVariants,
   createReleasesService,
   dedupeReleases,
+  EMPTY_CACHE_TTL_MS,
   filterReleases,
   isSearchableTitle,
   matchesSeason,
@@ -212,6 +213,22 @@ describe('фильтр релевантности', () => {
 
     expect(result).toHaveLength(1);
   });
+
+  it('составное название без года отбрасывает, а с годом — оставляет', () => {
+    const result = filterReleases(
+      [
+        makeRelease({ title: 'Kangoku Gakuen | Prison School [2015, TV, 12] BDrip' }),
+        makeRelease({ title: 'Тайны кино / Школа-тюрьма' }),
+        makeRelease({ title: 'Тайны кино / Школа-тюрьма (2018)' }),
+      ],
+      { type: 'tv' },
+      prisonSchool,
+    );
+
+    expect(result.map((release) => release.title)).toEqual([
+      'Kangoku Gakuen | Prison School [2015, TV, 12] BDrip',
+    ]);
+  });
 });
 
 describe('фильтрация шума', () => {
@@ -251,6 +268,58 @@ describe('фильтрация шума', () => {
   it('учитывает сезон из parseRelease', () => {
     expect(matchesSeason('Сериал', 2, 2)).toBe(true);
     expect(matchesSeason('Сериал', 2, 1)).toBe(false);
+  });
+
+  it('для сериала проверяет год премьеры и год сезона', () => {
+    const title = {
+      title: 'Место встречи изменить нельзя',
+      year: 1979,
+      seasons: [
+        { seasonNumber: 1, name: 'Сезон 1', episodeCount: 5, airDate: '1979-11-11' },
+      ],
+    };
+    const releases = [
+      makeRelease({ title: 'Место встречи изменить нельзя (1979) BDRip' }),
+      makeRelease({ title: 'Тайны кино / Место встречи изменить нельзя (2018) WEBRip' }),
+      makeRelease({ title: 'Место встречи изменить нельзя (2021) WEBRip' }),
+    ];
+
+    const result = filterReleases(releases, { type: 'tv', season: 1 }, title);
+
+    expect(result.map((release) => release.title)).toEqual([
+      'Место встречи изменить нельзя (1979) BDRip',
+    ]);
+  });
+
+  it('позволяет год выбранного сезона, а не только год премьеры', () => {
+    const title = {
+      title: 'Сериал',
+      year: 2010,
+      seasons: [
+        { seasonNumber: 5, name: 'Сезон 5', episodeCount: 10, airDate: '2019-03-01' },
+      ],
+    };
+    const releases = [
+      makeRelease({ title: 'Сериал (2019) WEB-DL' }),
+      makeRelease({ title: 'Сериал (2016) WEB-DL' }),
+    ];
+
+    const result = filterReleases(releases, { type: 'tv', season: 5 }, title);
+
+    expect(result.map((release) => release.title)).toEqual(['Сериал (2019) WEB-DL']);
+  });
+
+  it('отбрасывает невидео по категориям результата, не трогая 8000', () => {
+    const releases = [
+      makeRelease({ title: 'Сериал 2010 MP3', categories: [3000, 3030] }),
+      makeRelease({ title: 'Сериал 2010 книга', categories: [7000] }),
+      makeRelease({ title: 'Сериал 2010 BDRip', categories: [8000, 100003] }),
+      makeRelease({ title: 'Сериал 2010 WEB-DL', categories: [2010, 100029] }),
+    ];
+
+    const result = filterReleases(releases, { type: 'tv' }, { title: 'Сериал', year: 2010 });
+
+    expect(result.map((release) => release.categories[0])).toEqual([8000, 2010]);
   });
 });
 
@@ -295,7 +364,9 @@ describe('sortReleases', () => {
 
 describe('createReleasesService', () => {
   it('строит варианты запросов для сериала и ищет их параллельно', async () => {
-    const { client, search } = makeProwlarr(() => ({ items: [] }));
+    const { client, search } = makeProwlarr((params) => ({
+      items: [makeRelease({ title: `${params.query} 1080p` })],
+    }));
     const service = createReleasesService({ tmdb: makeTmdb(), prowlarr: client });
 
     await service.find({ type: 'tv', titleId: 1, season: 2 });
@@ -303,10 +374,11 @@ describe('createReleasesService', () => {
     const queries = search.mock.calls.map(([params]) => params.query);
     expect(queries).toEqual(['Сериал', 'The Show', 'Сериал S02', 'Сериал 2 сезон']);
     expect(search.mock.calls.every(([params]) => params.type === 'search')).toBe(true);
-    expect(search.mock.calls[0]?.[0]?.categories).toEqual([5000]);
+    // Категории не передаём: их маппинг у трекеров разъезжается.
+    expect(search.mock.calls.every(([params]) => params.categories === undefined)).toBe(true);
   });
 
-  it('добавляет аниме-категорию к категории типа', async () => {
+  it('не передаёт категории, чтобы не зависеть от маппинга трекера', async () => {
     const { client, search } = makeProwlarr(() => ({ items: [] }));
     const service = createReleasesService({
       tmdb: makeTmdb({ isAnimation: true }),
@@ -315,11 +387,14 @@ describe('createReleasesService', () => {
 
     await service.find({ type: 'tv', titleId: 1, season: 1 });
 
-    expect(search.mock.calls[0]?.[0]?.categories).toEqual([5000, 5070]);
+    expect(search.mock.calls).not.toHaveLength(0);
+    expect(search.mock.calls.every(([params]) => params.categories === undefined)).toBe(true);
   });
 
   it('для фильма добавляет вариант с годом', async () => {
-    const { client, search } = makeProwlarr(() => ({ items: [] }));
+    const { client, search } = makeProwlarr((params) => ({
+      items: [makeRelease({ title: `${params.query} 2010 1080p` })],
+    }));
     const service = createReleasesService({
       tmdb: makeTmdb({ title: 'Фильм', originalTitle: 'Movie', year: 2010 }),
       prowlarr: client,
@@ -332,12 +407,14 @@ describe('createReleasesService', () => {
       'Movie',
       'Фильм 2010',
     ]);
-    expect(search.mock.calls[0]?.[0]?.categories).toEqual([2000]);
+    expect(search.mock.calls[0]?.[0]?.categories).toBeUndefined();
   });
 
   it('не обращается к TMDB при свободном запросе', async () => {
     const tmdb = makeTmdb();
-    const { client, search } = makeProwlarr(() => ({ items: [] }));
+    const { client, search } = makeProwlarr(() => ({
+      items: [makeRelease({ title: 'матрица 1080p' })],
+    }));
     const service = createReleasesService({ tmdb, prowlarr: client });
 
     await service.find({ type: 'movie', q: 'матрица' });
@@ -389,7 +466,9 @@ describe('createReleasesService', () => {
   });
 
   it('кэширует результат на 3 минуты по ключу запроса', async () => {
-    const { client, search } = makeProwlarr(() => ({ items: [] }));
+    const { client, search } = makeProwlarr((params) => ({
+      items: [makeRelease({ title: `${params.query} 1080p` })],
+    }));
     const service = createReleasesService({ tmdb: makeTmdb(), prowlarr: client });
 
     // Сезон 1: «Сериал», «The Show», «Сериал S01», «Сериал 1 сезон».
@@ -404,7 +483,9 @@ describe('createReleasesService', () => {
 
   it('использует переданный кэш', async () => {
     const cache = new LruCache<string, ReleasesResult>({ max: 10, ttlMs: 60_000 });
-    const { client, search } = makeProwlarr(() => ({ items: [] }));
+    const { client, search } = makeProwlarr((params) => ({
+      items: [makeRelease({ title: `${params.query} 1080p` })],
+    }));
     const service = createReleasesService({ tmdb: makeTmdb(), prowlarr: client, cache });
 
     await service.find({ type: 'tv', titleId: 1, season: 1 });
@@ -412,6 +493,53 @@ describe('createReleasesService', () => {
 
     expect(search).toHaveBeenCalledTimes(4);
     expect(cache.size).toBe(1);
+  });
+
+  it('находит сериал в категории, которую трекер не считает телевизионной', async () => {
+    const { client } = makeProwlarr(() => ({
+      items: [
+        makeRelease({
+          title: 'Место встречи изменить нельзя (1979) BDRip',
+          categories: [8000, 100003],
+        }),
+      ],
+    }));
+    const service = createReleasesService({
+      tmdb: makeTmdb({
+        title: 'Место встречи изменить нельзя',
+        originalTitle: 'Место встречи изменить нельзя',
+        year: 1979,
+      }),
+      prowlarr: client,
+    });
+
+    const result = await service.find({ type: 'tv', titleId: 1 });
+
+    expect(result.items.map((release) => release.title)).toEqual([
+      'Место встречи изменить нельзя (1979) BDRip',
+    ]);
+  });
+
+  it('пустой результат кэширует коротко, а не как обычный', async () => {
+    vi.useFakeTimers();
+    try {
+      const { client, search } = makeProwlarr(() => ({ items: [] }));
+      const service = createReleasesService({ tmdb: makeTmdb(), prowlarr: client });
+
+      await service.find({ type: 'tv', titleId: 1, season: 1 });
+      const callsAfterFirst = search.mock.calls.length;
+      expect(callsAfterFirst).toBe(4); // четыре варианта названия
+
+      await service.find({ type: 'tv', titleId: 1, season: 1 });
+      expect(search.mock.calls.length).toBe(callsAfterFirst); // из кэша
+
+      vi.advanceTimersByTime(EMPTY_CACHE_TTL_MS + 1);
+
+      await service.find({ type: 'tv', titleId: 1, season: 1 });
+      expect(search.mock.calls.length).toBe(callsAfterFirst * 2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('частичный сбой варианта не роняет поиск', async () => {

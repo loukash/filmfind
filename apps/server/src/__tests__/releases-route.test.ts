@@ -92,7 +92,7 @@ describe('GET /api/releases', () => {
   });
 
   it('передаёт indexerIds и limit в клиент', async () => {
-    const { client, search } = makeProwlarr([]);
+    const { client, search } = makeProwlarr([makeRelease({ title: 'x 1080p' })]);
     const app = await buildTestApp({ prowlarr: client });
 
     const response = await app.inject({
